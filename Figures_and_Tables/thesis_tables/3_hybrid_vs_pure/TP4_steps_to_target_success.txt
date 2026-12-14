@@ -1,0 +1,13 @@
+Steps inside a stage until the 50-episode rolling success first reaches 80%.
+
+           Controller  Stage Seeds reaching target Steps to target (mean of reaching seeds)
+Hybrid 21-point table      1                   3/3                                   80,061
+Hybrid 21-point table      2                   3/3                                   68,080
+Hybrid 21-point table      3                   3/3                                   52,267
+Hybrid 21-point table      4                   3/3                                   27,920
+Hybrid 21-point table      5                   3/3                                   23,621
+              Pure RL      1                   0/1                              not reached
+              Pure RL      2                   0/1                              not reached
+              Pure RL      3                   0/1                              not reached
+              Pure RL      4                   0/1                              not reached
+              Pure RL      5                   0/1                              not reached

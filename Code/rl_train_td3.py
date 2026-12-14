@@ -1,0 +1,465 @@
+"""
+rl_train_td3.py  — thesis version
+═══════════════════════════════════════════════════════════════════════════════
+TD3 staged curriculum training for the conveyor-belt grasping thesis.
+
+TD3 (Twin Delayed Deep Deterministic Policy Gradient) improves on DDPG with:
+  - Twin critics to reduce overestimation bias
+  - Delayed policy updates (policy_delay=2)
+  - Target policy smoothing (adds noise to target actions)
+
+Same stage/speed structure as PPO, SAC, DDPG.
+
+Usage
+─────
+  python rl_train_td3.py
+  python rl_train_td3.py --render
+  python rl_train_td3.py --stages 1 --steps 20000 --render
+  python rl_train_td3.py --resume
+"""
+
+import os
+import argparse
+import csv
+import time
+import json
+import numpy as np
+
+from stable_baselines3 import TD3
+from stable_baselines3.common.callbacks import EvalCallback, BaseCallback
+from stable_baselines3.common.monitor   import Monitor
+from stable_baselines3.common.noise     import NormalActionNoise
+from stable_baselines3.common.vec_env   import DummyVecEnv
+from stable_baselines3.common.utils import set_random_seed
+from rl_grasp_env import ConveyorGraspEnv
+
+# ══════════════════════════════════════════════════════════════════════════════
+# CONFIG
+# ══════════════════════════════════════════════════════════════════════════════
+XML_PATH        = os.path.join(os.path.dirname(__file__), "lab_env.xml")
+MODELS_DIR      = os.path.join(os.path.dirname(__file__), "models", "td3")
+LOGS_DIR        = os.path.join(os.path.dirname(__file__), "logs",   "td3")
+CURVES_DIR      = os.path.join(os.path.dirname(__file__), "training_curves")
+RESULTS_DIR     = os.path.join(os.path.dirname(__file__), "results")
+
+BELT_STAGES     = [0.10, 0.15, 0.20, 0.25, 0.30]
+STEPS_PER_STAGE = 100_000
+EVAL_FREQ       = 5_000
+N_EVAL_EPS      = 20
+NOISE_STD       = 0.1
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# EPISODE LOGGING CALLBACK
+# ══════════════════════════════════════════════════════════════════════════════
+class EpisodeLogCallback(BaseCallback):
+    """
+    Prints one line per episode to console.
+    Writes every episode to ppo_episodes.csv (for box plots, distributions).
+    Writes rolling stats to ppo_stage{N}.csv (for learning curves).
+    """
+
+    def __init__(self, stage, belt_speed,
+                 episode_csv, stage_csv, jump_csv=None):
+        super().__init__(verbose=0)
+        self.stage       = stage
+        self.belt_speed  = belt_speed
+        self.episode_csv = episode_csv
+        self.stage_csv   = stage_csv
+        self.jump_csv    = jump_csv
+        self._ep         = 0
+        self._rewards    = []
+        self._outcomes = []
+        self._lengths    = []
+        self._successes  = 0
+
+        # Episode CSV — open in append mode so all stages go to one file
+        ep_exists = os.path.exists(episode_csv) and os.path.getsize(episode_csv) > 0
+        self._ef  = open(episode_csv, "a", newline="")
+        self._ew  = csv.writer(self._ef)
+        if not ep_exists:
+            self._ew.writerow(["stage", "belt_speed", "episode", "timestep",
+                                "reward", "ep_length", "outcome",
+                                "dist", "object", "collided"])
+
+        # Stage rolling CSV — fresh per stage
+        self._sf = open(stage_csv, "w", newline="")
+        self._sw = csv.writer(self._sf)
+        self._sw.writerow(["stage", "belt_speed", "timestep", "episode",
+                            "mean_reward_50ep", "success_rate_50ep"])
+
+        # Jump CSV — one row per Y-jump, for the recovery-envelope analysis
+        self._jf = None
+        self._jw = None
+        if self.jump_csv is not None:
+            jp_exists = os.path.exists(jump_csv) and os.path.getsize(jump_csv) > 0
+            self._jf  = open(jump_csv, "a", newline="")
+            self._jw  = csv.writer(self._jf)
+            if not jp_exists:
+                self._jw.writerow(["stage", "belt_speed", "episode", "timestep",
+                                    "jump_index", "magnitude", "remaining_x",
+                                    "outcome", "object"])
+
+    def _on_step(self) -> bool:
+        for info in self.locals.get("infos", []):
+            ep = info.get("episode")
+            if ep is None:
+                continue
+
+            self._ep    += 1
+            r            = ep["r"]
+            l            = ep["l"]
+            grasped = info.get("grasped", False)
+            placed = info.get("placed", False)
+            obj_x = info.get("obj_x", 0.0)
+            dist = info.get("dist", 0.0)
+            obj_name = info.get("active_object", "?")
+            jumps = info.get("jumps", [])
+
+            if placed:
+                outcome = "PLACE"
+                sym = "✓✓"
+                self._successes += 1
+            elif grasped:
+                outcome = "GRAB"
+                sym = "✓ "
+                self._successes += 1
+            elif jumps and jumps[-1].get("outcome") == "stuck":
+                outcome = "STUCK"
+                sym = "⏱ "
+            elif jumps and jumps[-1].get("outcome") == "timeout":
+                outcome = "TIMEOUT"
+                sym = "⏹ "
+            else:
+                outcome = "MISS"
+                sym = "✗ "
+
+            self._rewards.append(r)
+            self._outcomes.append(outcome)
+            self._lengths.append(l)
+
+            if self._jw is not None:
+                for i, j in enumerate(jumps):
+                    self._jw.writerow([
+                        self.stage, self.belt_speed, self._ep,
+                        self.num_timesteps, i,
+                        round(j.get("magnitude", 0.0), 4),
+                        round(j.get("remaining_x", 0.0), 4),
+                        j.get("outcome") or outcome.lower(),
+                        obj_name,
+                    ])
+                self._jf.flush()
+
+            sr = 100.0 * self._successes / self._ep
+            print(
+                f"  [TD3|S{self.stage}|{self.belt_speed}m/s|"
+                f"ep{self._ep:04d}] {outcome} {sym}  "
+                f"steps={l:>4}  dist={dist:.3f}m  "
+                f"reward={r:>+7.3f}  SR={sr:5.1f}%  "
+                f"obj={obj_name}"
+            )
+
+            # Write episode row
+            self._ew.writerow([
+                self.stage, self.belt_speed, self._ep,
+                self.num_timesteps,
+                round(r, 4), l, outcome,
+                round(dist, 4), obj_name, int(info.get("collided", False))
+            ])
+            self._ef.flush()
+
+            # Rolling stats every 10 episodes
+            if self._ep % 10 == 0:
+                recent = self._rewards[-50:]
+                recent_ok = self._outcomes[-50:]
+                mean_r = round(float(np.mean(recent)), 4)
+                sr50 = round(
+                    100.0 * sum(1 for o in recent_ok if o in ("PLACE", "GRAB")) / len(recent_ok),
+                    1
+                )
+                self._sw.writerow([
+                    self.stage, self.belt_speed,
+                    self.num_timesteps, self._ep,
+                    mean_r, sr50
+                ])
+                self._sf.flush()
+
+        return True
+
+    def _on_training_end(self):
+        self._ef.close()
+        self._sf.close()
+        if self._jf is not None:
+            self._jf.close()
+
+    def summary(self) -> dict:
+        if not self._rewards:
+            return {}
+        return {
+            "stage":        self.stage,
+            "belt_speed":   self.belt_speed,
+            "episodes":     self._ep,
+            "success_rate": round(100.0 * self._successes / max(self._ep, 1), 1),
+            "mean_reward":  round(float(np.mean(self._rewards)), 3),
+            "std_reward":   round(float(np.std(self._rewards)),  3),
+            "mean_steps":   round(float(np.mean(self._lengths)), 1),
+            "min_reward":   round(float(np.min(self._rewards)),  3),
+            "max_reward":   round(float(np.max(self._rewards)),  3),
+        }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TD3 MODEL FACTORY
+# ══════════════════════════════════════════════════════════════════════════════
+def make_td3(env, log_dir):
+    n_actions = env.action_space.shape[0]
+    noise = NormalActionNoise(
+        mean  = np.zeros(n_actions),
+        sigma = NOISE_STD * np.ones(n_actions),
+    )
+    return TD3(
+        policy             = "MlpPolicy",
+        env                = env,
+        learning_rate      = 1e-3,
+        buffer_size        = 300_000,
+        learning_starts    = 1_000,
+        batch_size         = 256,
+        tau                = 0.005,
+        gamma              = 0.99,
+        train_freq         = 1,
+        gradient_steps     = 1,
+        action_noise       = noise,
+        policy_delay       = 2,         # TD3 hallmark: delayed policy update
+        target_noise_clip  = 0.5,       # TD3 hallmark: target policy smoothing
+        policy_kwargs      = dict(net_arch=[256, 256]),
+        device             = "cpu",
+        tensorboard_log    = log_dir,
+        verbose            = 0,
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MAIN TRAINING LOOP
+# ══════════════════════════════════════════════════════════════════════════════
+def evaluate(model, belt_speed, n_eps, max_delta=None, base_seed=10_000):
+    env = ConveyorGraspEnv(xml_path=XML_PATH, belt_speed=belt_speed,
+                           render_mode=None, max_delta=max_delta)
+    ok = placed = coll = clean = 0
+    for i in range(n_eps):
+        obs, info = env.reset(seed=base_seed + i)   # same episodes for every condition
+        done = False
+        while not done:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, r, term, trunc, info = env.step(action)
+            done = term or trunc
+        ok     += int(info["placed"])
+        placed += int(info["placed"])
+        coll   += int(info["collided"])
+        clean  += int(info["placed"] and not info["collided"])
+    env.close()
+    return {"n": n_eps, "success_rate": 100.0 * ok / n_eps, "place_rate": 100.0 * placed / n_eps,
+            "collision_rate": 100.0 * coll / n_eps, "clean_rate": 100.0 * clean / n_eps}
+
+
+def train(stage_indices, steps_per_stage, render, resume, seed=None, eval_episodes=50):
+
+    os.makedirs(MODELS_DIR,  exist_ok=True)
+    os.makedirs(LOGS_DIR,    exist_ok=True)
+    os.makedirs(CURVES_DIR,  exist_ok=True)
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+
+    episode_csv = os.path.join(CURVES_DIR, "td3_episodes.csv")
+    jump_csv = os.path.join(RESULTS_DIR, "td3_jumps.csv")
+
+    if not resume and os.path.exists(episode_csv):
+        os.remove(episode_csv)
+    if not resume and os.path.exists(jump_csv):
+        os.remove(jump_csv)
+
+    meta = {"algo": "TD3", "seed": seed, "stages": []}
+    eval_rows = []
+    model    = None
+    total_t0 = time.time()
+
+    for stage_num in stage_indices:
+        belt_speed = BELT_STAGES[stage_num - 1]
+
+        print(f"\n{'═'*70}")
+        print(f"  TD3 — Stage {stage_num}/{len(BELT_STAGES)}"
+              f"  belt={belt_speed} m/s"
+              f"  {steps_per_stage:,} steps")
+        print(f"{'═'*70}")
+
+        stage_csv = os.path.join(CURVES_DIR, f"td3_stage{stage_num}.csv")
+        log_dir   = os.path.join(LOGS_DIR, f"stage{stage_num}")
+        os.makedirs(log_dir, exist_ok=True)
+
+        def make_train_env(spd=belt_speed, rmode="human" if render else None):
+            e = ConveyorGraspEnv(
+                xml_path    = XML_PATH,
+                belt_speed  = spd,
+                render_mode = rmode,
+                noise_obs   = True,
+            )
+            return Monitor(e)
+
+        def make_eval_env(spd=belt_speed):
+            e = ConveyorGraspEnv(
+                xml_path    = XML_PATH,
+                belt_speed  = spd,
+                render_mode = None,
+                noise_obs   = False,
+            )
+            return Monitor(e)
+
+        train_env = DummyVecEnv([make_train_env])
+        eval_env  = DummyVecEnv([make_eval_env])
+        if seed is not None:
+            set_random_seed(seed + stage_num)
+            train_env.seed(seed + 1000 * stage_num)
+            eval_env.seed(seed + 1000 * stage_num + 500)
+
+        stage_path = os.path.join(MODELS_DIR, f"stage{stage_num}_model.zip")
+        prev_path  = os.path.join(MODELS_DIR, f"stage{stage_num-1}_model.zip")
+
+        if resume and os.path.exists(stage_path):
+            print(f"  Resuming stage {stage_num} from {stage_path}")
+            model = TD3.load(stage_path, env=train_env, device="cpu")
+        elif model is not None:
+            print(f"  Transferring weights from stage {stage_num-1} (in-memory)")
+            model.set_env(train_env)
+        elif stage_num > 1 and os.path.exists(prev_path):
+            print(f"  Loading stage {stage_num-1} weights from disk")
+            model = TD3.load(prev_path, env=train_env, device="cpu")
+        else:
+            print(f"  Creating fresh TD3 model (stage 1)")
+            model = make_td3(train_env, LOGS_DIR)
+
+        log_cb = EpisodeLogCallback(
+            stage       = stage_num,
+            belt_speed  = belt_speed,
+            episode_csv = episode_csv,
+            stage_csv   = stage_csv,
+            jump_csv=jump_csv,
+        )
+
+
+
+        stage_t0 = time.time()
+        model.learn(
+            total_timesteps     = steps_per_stage,
+            callback            = [log_cb],
+            reset_num_timesteps = False,
+            tb_log_name         = f"stage{stage_num}",
+            progress_bar        = True,
+        )
+        stage_elapsed = time.time() - stage_t0
+
+        model.save(stage_path.replace(".zip", ""))
+        print(f"\n  ✓ Stage {stage_num} complete — {stage_elapsed/60:.1f} min")
+        print(f"    Saved : {stage_path}")
+        if eval_episodes > 0:
+            ev = {"stage": stage_num, "belt_speed": belt_speed}
+            ev["hybrid"] = evaluate(model, belt_speed, eval_episodes)
+            eval_rows.append(ev)
+
+        summary = log_cb.summary()
+        summary["train_sec"] = round(stage_elapsed, 1)
+        meta["stages"].append(summary)
+
+        print(f"    Success rate : {summary.get('success_rate','?')}%")
+        print(f"    Mean reward  : {summary.get('mean_reward','?')}")
+        print(f"    Mean steps   : {summary.get('mean_steps','?')}")
+
+        train_env.close()
+        eval_env.close()
+
+    total_elapsed = time.time() - total_t0
+    meta["total_train_sec"] = round(total_elapsed, 1)
+    meta["total_train_min"] = round(total_elapsed / 60, 2)
+
+    meta_path = os.path.join(RESULTS_DIR, "td3_meta.json")
+    with open(meta_path, "w") as f:
+        json.dump(meta, f, indent=2)
+
+    summary_csv = os.path.join(RESULTS_DIR, "td3_stage_summary.csv")
+    with open(os.path.join(RESULTS_DIR, "td3_eval.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["stage", "belt_speed", "condition", "n", "success_rate",
+                    "place_rate", "collision_rate", "clean_rate"])
+        for ev in eval_rows:
+            for k, v in ev.items():
+                if isinstance(v, dict):
+                    w.writerow([ev["stage"], ev["belt_speed"], k, v["n"],
+                                round(v["success_rate"], 1), round(v["place_rate"], 1),
+                                round(v["collision_rate"], 1), round(v["clean_rate"], 1)])
+
+    fieldnames  = ["stage","belt_speed","episodes","success_rate",
+                   "mean_reward","std_reward","mean_steps",
+                   "min_reward","max_reward","train_sec"]
+    with open(summary_csv, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(meta["stages"])
+
+    print(f"\n{'═'*70}")
+    print(f"  TD3 TRAINING COMPLETE — {total_elapsed/60:.1f} min total")
+    print(f"  All episodes : {CURVES_DIR}/td3_episodes.csv")
+    print(f"  Stage summary: {summary_csv}")
+    print(f"  Metadata     : {meta_path}")
+    print(f"  TensorBoard  : tensorboard --logdir {LOGS_DIR}")
+    print(f"{'═'*70}\n")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(
+        description="TD3 staged curriculum training — conveyor grasping"
+    )
+    p.add_argument("--stages",  type=int, nargs="+",
+                   default=list(range(1, len(BELT_STAGES)+1)))
+    p.add_argument("--steps",   type=int, default=STEPS_PER_STAGE)
+    p.add_argument("--render",  action="store_true")
+    p.add_argument("--resume",  action="store_true")
+    p.add_argument("--seeds", type=int, nargs="+", default=[None])
+    p.add_argument("--eval-episodes", type=int, default=50)
+    args = p.parse_args()
+
+    valid = [s for s in args.stages if 1 <= s <= len(BELT_STAGES)]
+    if not valid:
+        print(f"ERROR: stages must be 1-{len(BELT_STAGES)}")
+        raise SystemExit(1)
+
+    print(f"\n  TD3 Curriculum Training")
+    print(f"  Stages     : {valid}")
+    print(f"  Speeds     : {[BELT_STAGES[s-1] for s in valid]} m/s")
+    print(f"  Steps/stage: {args.steps:,}")
+    print(f"  Render     : {args.render}")
+    print(f"  Resume     : {args.resume}")
+    print(f"  Device     : cpu (MLP policy)\n")
+
+    BASE = (MODELS_DIR, LOGS_DIR, CURVES_DIR, RESULTS_DIR)
+    for s in args.seeds:
+        if s is not None:
+            MODELS_DIR, LOGS_DIR, CURVES_DIR, RESULTS_DIR = [
+                os.path.join(d, f"seed{s}") for d in BASE]
+        train(valid, args.steps, args.render, args.resume, s, args.eval_episodes)
+
+    if len(args.seeds) > 1:
+        T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57,
+               6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26}
+        rows = {}
+        for s in args.seeds:
+            path = os.path.join(BASE[3], f"seed{s}", "td3_eval.csv")
+            with open(path) as f:
+                for r in csv.DictReader(f):
+                    rows.setdefault((int(r["stage"]), r["condition"]), []).append(
+                        float(r["success_rate"]))
+        with open(os.path.join(BASE[3], "td3_eval_all_seeds.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["stage", "condition", "n_seeds", "mean", "std", "ci95"])
+            for (st, cond), v in sorted(rows.items()):
+                n = len(v)
+                sd = float(np.std(v, ddof=1))
+                w.writerow([st, cond, n, round(float(np.mean(v)), 1), round(sd, 1),
+                            round(T95[n - 1] * sd / np.sqrt(n), 1)])

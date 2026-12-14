@@ -1,0 +1,4 @@
+stage,belt_speed,timestep,episode,mean_reward_50ep,success_rate_50ep
+3,0.2,229648,10,0.5,90.0
+3,0.2,258732,20,1.25,90.0
+3,0.2,288291,30,2.1667,93.3

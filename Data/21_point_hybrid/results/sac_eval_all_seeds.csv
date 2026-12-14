@@ -1,0 +1,6 @@
+stage,condition,n_seeds,mean,std,ci95
+1,hybrid,3,85.3,3.1,7.6
+2,hybrid,3,86.7,1.2,2.9
+3,hybrid,3,98.0,2.0,5.0
+4,hybrid,3,98.7,2.3,5.7
+5,hybrid,3,97.3,2.3,5.7

@@ -1,0 +1,5 @@
+Hybrid IK-RL vs pure RL (PPO): overall comparison, mean ± std over seeds. Hybrid eval success = placed; pure eval success = grasped.
+
+           Controller  Seeds    Eval success (%) Grasp success, last episodes (%) Clean success (%) Collision (%) Mean steps per episode Total training steps Steps vs hybrid Train time (min)
+Hybrid 21-point table      3 93.9 ± 3.4 (placed)                       90.1 ± 1.7        84.8 ± 4.5    10.7 ± 4.0          3639.3 ± 70.3              501,760            1.0x       12.2 ± 4.0
+              Pure RL      1      20.8 (grasped)                             20.4               2.4          96.4                 4488.9           15,011,840           29.9x            487.8

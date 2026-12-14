@@ -1,0 +1,78 @@
+{
+  "algo": "PPO",
+  "seed": 1,
+  "stages": [
+    {
+      "stage": 1,
+      "belt_speed": 0.1,
+      "episodes": 380,
+      "success_rate": 2.6,
+      "mean_reward": -57.449,
+      "std_reward": 152.943,
+      "mean_steps": 7851.4,
+      "min_reward": -1659.128,
+      "max_reward": 3.626,
+      "train_sec": 6546.3,
+      "steps_used": 3002368,
+      "reached": false
+    },
+    {
+      "stage": 2,
+      "belt_speed": 0.15,
+      "episodes": 506,
+      "success_rate": 36.8,
+      "mean_reward": -21.735,
+      "std_reward": 57.582,
+      "mean_steps": 5831.9,
+      "min_reward": -692.067,
+      "max_reward": 13.553,
+      "train_sec": 11416.1,
+      "steps_used": 3002368,
+      "reached": false
+    },
+    {
+      "stage": 3,
+      "belt_speed": 0.2,
+      "episodes": 685,
+      "success_rate": 38.7,
+      "mean_reward": -11.592,
+      "std_reward": 28.257,
+      "mean_steps": 4319.1,
+      "min_reward": -372.352,
+      "max_reward": 13.673,
+      "train_sec": 4797.2,
+      "steps_used": 3002368,
+      "reached": false
+    },
+    {
+      "stage": 4,
+      "belt_speed": 0.25,
+      "episodes": 1161,
+      "success_rate": 9.0,
+      "mean_reward": -14.411,
+      "std_reward": 19.209,
+      "mean_steps": 2578.2,
+      "min_reward": -419.794,
+      "max_reward": 13.587,
+      "train_sec": 3792.3,
+      "steps_used": 3002368,
+      "reached": false
+    },
+    {
+      "stage": 5,
+      "belt_speed": 0.3,
+      "episodes": 1607,
+      "success_rate": 3.2,
+      "mean_reward": -14.629,
+      "std_reward": 22.729,
+      "mean_steps": 1864.1,
+      "min_reward": -860.35,
+      "max_reward": 13.574,
+      "train_sec": 2718.0,
+      "steps_used": 3002368,
+      "reached": false
+    }
+  ],
+  "total_train_sec": 30011.6,
+  "total_train_min": 500.19
+}

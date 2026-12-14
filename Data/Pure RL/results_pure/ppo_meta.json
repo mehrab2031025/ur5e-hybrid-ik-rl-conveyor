@@ -1,0 +1,22 @@
+{
+  "algo": "PPO",
+  "seed": null,
+  "stages": [
+    {
+      "stage": 1,
+      "belt_speed": 0.1,
+      "episodes": 4,
+      "success_rate": 0.0,
+      "mean_reward": -78.481,
+      "std_reward": 74.637,
+      "mean_steps": 5121.0,
+      "min_reward": -207.616,
+      "max_reward": -30.334,
+      "train_sec": 92.1,
+      "steps_used": 53248,
+      "reached": false
+    }
+  ],
+  "total_train_sec": 119.8,
+  "total_train_min": 2.0
+}

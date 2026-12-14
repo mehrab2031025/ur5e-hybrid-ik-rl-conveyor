@@ -1,0 +1,5 @@
+Evaluation success rate (%) per stage with 95% confidence interval (Student t).
+
+           Controller S1 (0.1 m/s) S2 (0.15 m/s) S3 (0.2 m/s) S4 (0.25 m/s) S5 (0.3 m/s)
+Hybrid 21-point table 88.0 (±13.1)   89.3 (±2.9) 95.3 (±11.5)   98.0 (±8.6)  98.7 (±5.7)
+              Pure RL          n/a           n/a          n/a           n/a          n/a

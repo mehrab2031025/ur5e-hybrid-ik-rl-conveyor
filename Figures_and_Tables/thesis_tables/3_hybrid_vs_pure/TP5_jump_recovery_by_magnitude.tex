@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Success rate of episodes after a Y-jump, by jump magnitude (training episodes).}
+\begin{tabular}{lccc}
+\toprule
+Controller & Jump magnitude (m) & Jumps & Episode success after jump (\%) \\
+\midrule
+Hybrid 21-point table & -0.00-0.10 & 197 & 90.9 \\
+Hybrid 21-point table & 0.10-0.20 & 129 & 93.8 \\
+Hybrid 21-point table & 0.20-0.30 & 67 & 95.5 \\
+Hybrid 21-point table & 0.30-0.45 & 32 & 96.9 \\
+Pure RL & -0.00-0.10 & 1826 & 11.2 \\
+Pure RL & 0.10-0.20 & 1281 & 12.7 \\
+Pure RL & 0.20-0.30 & 741 & 10.8 \\
+Pure RL & 0.30-0.45 & 243 & 12.8 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,7 @@
+Best curriculum stage per algorithm (by mean success over seeds).
+
+Algorithm Best stage  Belt speed (m/s) Success (%)
+      PPO    Stage 5              0.30  98.7 ± 2.3
+      SAC    Stage 4              0.25  98.7 ± 2.3
+     DDPG    Stage 4              0.25  98.7 ± 2.3
+      TD3    Stage 5              0.30  98.7 ± 2.3

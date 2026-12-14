@@ -1,0 +1,6 @@
+stage,belt_speed,condition,n,success_rate,place_rate,collision_rate,clean_rate
+1,0.1,hybrid,50,88.0,88.0,6.0,86.0
+2,0.15,hybrid,50,88.0,88.0,6.0,84.0
+3,0.2,hybrid,50,98.0,98.0,6.0,94.0
+4,0.25,hybrid,50,100.0,100.0,6.0,94.0
+5,0.3,hybrid,50,100.0,100.0,6.0,94.0

@@ -1,0 +1,68 @@
+{
+  "algo": "TD3",
+  "seed": 1,
+  "stages": [
+    {
+      "stage": 1,
+      "belt_speed": 0.1,
+      "episodes": 12,
+      "success_rate": 66.7,
+      "mean_reward": -3.333,
+      "std_reward": 11.055,
+      "mean_steps": 8046.6,
+      "min_reward": -20.0,
+      "max_reward": 10.0,
+      "train_sec": 5997.6
+    },
+    {
+      "stage": 2,
+      "belt_speed": 0.15,
+      "episodes": 22,
+      "success_rate": 95.5,
+      "mean_reward": 3.864,
+      "std_reward": 6.384,
+      "mean_steps": 4517.8,
+      "min_reward": -15.0,
+      "max_reward": 10.0,
+      "train_sec": 3705.4
+    },
+    {
+      "stage": 3,
+      "belt_speed": 0.2,
+      "episodes": 28,
+      "success_rate": 92.9,
+      "mean_reward": 2.5,
+      "std_reward": 5.901,
+      "mean_steps": 3533.8,
+      "min_reward": -15.0,
+      "max_reward": 10.0,
+      "train_sec": 1207.0
+    },
+    {
+      "stage": 4,
+      "belt_speed": 0.25,
+      "episodes": 38,
+      "success_rate": 89.5,
+      "mean_reward": 0.789,
+      "std_reward": 6.233,
+      "mean_steps": 2606.8,
+      "min_reward": -15.0,
+      "max_reward": 10.0,
+      "train_sec": 1177.4
+    },
+    {
+      "stage": 5,
+      "belt_speed": 0.3,
+      "episodes": 45,
+      "success_rate": 95.6,
+      "mean_reward": 2.667,
+      "std_reward": 6.018,
+      "mean_steps": 2179.7,
+      "min_reward": -15.0,
+      "max_reward": 10.0,
+      "train_sec": 1182.8
+    }
+  ],
+  "total_train_sec": 13878.6,
+  "total_train_min": 231.31
+}

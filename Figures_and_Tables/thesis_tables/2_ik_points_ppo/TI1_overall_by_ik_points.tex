@@ -1,0 +1,14 @@
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{PPO, hybrid IK-RL: overall results by IK table size (mean ± std over seeds).}
+\begin{tabular}{lcccccccc}
+\toprule
+IK anchors & Seeds & Success (\%) & Clean success (\%) & Collision (\%) & Mean steps & Train time (min) & Mean bracket width SL/EL/W1 (rad) & Max flange error (mm) \\
+\midrule
+5 & 1 & 31.6 & 31.6 & 1.6 & 3575.0 & 11.0 & 0.148/0.348/0.210 & 6.2 \\
+11 & 1 & 88.0 & 87.6 & 0.4 & 3606.7 & 15.0 & 0.059/0.139/0.084 & 4.1 \\
+21 & 3 & 93.9 ± 3.4 & 84.8 ± 4.5 & 10.7 ± 4.0 & 3639.3 ± 70.3 & 12.2 ± 4.0 & 0.030/0.070/0.042 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}

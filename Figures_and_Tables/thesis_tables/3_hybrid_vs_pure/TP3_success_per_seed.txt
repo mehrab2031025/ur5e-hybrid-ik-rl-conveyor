@@ -1,0 +1,7 @@
+Evaluation success rate (%) for each seed.
+
+           Controller  Seed   S1   S2   S3    S4    S5 Mean
+Hybrid 21-point table     1 92.0 90.0 98.0 100.0 100.0 96.0
+Hybrid 21-point table     2 82.0 88.0 90.0  94.0  96.0 90.0
+Hybrid 21-point table     3 90.0 90.0 98.0 100.0 100.0 95.6
+              Pure RL     1 28.0 32.0 30.0   6.0   8.0 20.8
